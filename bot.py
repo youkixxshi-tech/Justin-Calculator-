@@ -4,12 +4,15 @@ import operator
 import os
 import re
 import threading
+import time
+import urllib.request
 from flask import Flask
 from telegram import Update
 from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
 
-BOT_TOKEN = os.getenv("BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
+BOT_TOKEN = os.getenv("BOT_TOKEN", "9054794574:AAH70JZ7aMX6KNidDXa8XAyiesyECO9-FmQ")
 PORT = int(os.getenv("PORT", "10000"))
+APP_URL = (os.getenv("APP_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
 
 ALLOWED_OPERATORS = {
     ast.Add: operator.add,
@@ -53,17 +56,34 @@ def safe_calc(expr: str) -> float | int:
     return round(result, 6) if isinstance(result, float) else result
 
 
-# --- Uptime Keep-Alive Web Server ---
+# --- Keep-Alive Web Server + Self-Ping ---
 web_app = Flask(__name__)
 
 
 @web_app.route("/")
+@web_app.route("/health")
 def home():
     return "Calculator Bot is alive", 200
 
 
 def run_web_server():
     web_app.run(host="0.0.0.0", port=PORT)
+
+
+def self_ping_loop(interval_seconds: int = 600):
+    if not APP_URL:
+        print("APP_URL / RENDER_EXTERNAL_URL not set; relying on external Uptime monitor.")
+        return
+
+    ping_url = f"{APP_URL}/health"
+    time.sleep(20)
+    while True:
+        try:
+            with urllib.request.urlopen(ping_url, timeout=15) as resp:
+                print(f"Self-ping {ping_url} -> {resp.status}")
+        except Exception as e:
+            print(f"Self-ping failed: {e}")
+        time.sleep(interval_seconds)
 
 
 # --- Telegram Bot Commands ---
@@ -107,12 +127,13 @@ def main():
     asyncio.set_event_loop(loop)
 
     threading.Thread(target=run_web_server, daemon=True).start()
+    threading.Thread(target=self_ping_loop, daemon=True).start()
 
     app = ApplicationBuilder().token(BOT_TOKEN).build()
     app.add_handler(CommandHandler("start", start_cmd))
     app.add_handler(CommandHandler("calc", calc_cmd))
 
-    print("Calculator Bot running...")
+    print("Calculator Bot (24/7 Keep-Alive) running...")
     app.run_polling()
 
 
